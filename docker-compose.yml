@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: aivara-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aivara_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aivara_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aivara_db}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aivara_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - aivara-network
+
+  # FastAPI Backend
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aivara-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Database Configuration
+      DATABASE_URL: postgresql://${POSTGRES_USER:-aivara_user}:${POSTGRES_PASSWORD:-aivara_password}@postgres:5432/${POSTGRES_DB:-aivara_db}
+      
+      # Security (CHANGE THESE IN PRODUCTION!)
+      SECRET_KEY: ${SECRET_KEY:-your-change-this-secret-key-in-production}
+      
+      # API Keys (optional)
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      
+      # Ollama Configuration (optional)
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      
+      # File and Vector Storage
+      UPLOADS_DIR: /app/uploads
+      VECTOR_DIR: /app/vectorstore
+      
+      # RAG Configuration
+      RAG_TOP_K: ${RAG_TOP_K:-3}
+      
+      # Development/Production
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./vectorstore:/app/vectorstore
+      - ./logs:/app/logs
+    networks:
+      - aivara-network
+    restart: unless-stopped
+
+  # Optional: Ollama Service (uncomment if running Ollama in Docker)
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: aivara-ollama
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   environment:
+  #     OLLAMA_HOST: 0.0.0.0:11434
+  #   networks:
+  #     - aivara-network
+  #   restart: unless-stopped
+
+volumes:
+  postgres_data:
+  # ollama_data:
+
+networks:
+  aivara-network:
+    driver: bridge
